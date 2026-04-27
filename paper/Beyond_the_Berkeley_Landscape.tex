@@ -1,0 +1,462 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\renewcommand{\arraystretch}{1.15}
+
+\begin{document}
+
+\title{Beyond the Berkeley Landscape:\\
+Post-2006 Dwarfs and the Heterogeneous-Accelerator Era of Parallel Computing}
+
+\author{
+  \IEEEauthorblockN{Kenneth Peter Fernandes}
+  \IEEEauthorblockA{
+    Ph.D.\ Student, Department of Computational Science\\
+    Harrisburg University of Science and Technology\\
+    Harrisburg, Pennsylvania, USA\\
+    Email: kfernandes@my.harrisburgu.edu
+  }
+  \and
+  \IEEEauthorblockN{Majid Shaalan, Ph.D.}
+  \IEEEauthorblockA{
+    Professor and Program Lead of Computer Science\\
+    Director, Computer Science Graduate Program\\
+    Harrisburg University of Science and Technology\\
+    Email: MShaalan@harrisburgu.edu
+  }
+}
+
+\maketitle
+
+\begin{abstract}
+In 2006, Asanovi\'c et al.\ introduced the now-famous \emph{Berkeley Dwarfs}: thirteen patterns intended to capture the computation and communication behavior of important parallel applications and to guide the design of future general-purpose manycore architectures. Two decades later, parallel computing has been reshaped by the deep-learning revolution, the rise of domain-specific accelerators (DSAs), and a memory-bandwidth crisis driven by ever-larger AI models. This paper updates the Berkeley framework by (i) proposing five post-2006 dwarfs---\textit{Tensor Contraction}, \textit{Transformer Attention}, \textit{Sparse ML / Embedding Pipelines}, \textit{Graph Neural Network Processing}, and \textit{Geometric Deep Learning}; (ii) analyzing modern accelerators (NVIDIA GPUs, Google TPUs, Graphcore IPUs, Cerebras Wafer-Scale Engines, AMD MI300, and exascale nodes) through the lens of which dwarfs they accelerate; (iii) re-answering Berkeley's seven critical questions through five 2025 lenses---heterogeneous compute, memory and bandwidth bottlenecks, accelerator specialization, programming-model evolution, and Foster's PCAM methodology; and (iv) advancing five evidence-grounded critiques, including the case that Berkeley underweighted memory as a first-class taxonomic axis and that domain-specific accelerators have falsified the original general-purpose-manycore thesis. We conclude that the dwarf abstraction remains a useful methodology for hardware/software co-design, but that its specific catalog and its single-architecture normative goal must be revised to remain predictive in the heterogeneous-accelerator era.
+\end{abstract}
+
+\begin{IEEEkeywords}
+parallel computing, Berkeley dwarfs, deep learning, domain-specific accelerators, tensor contraction, transformer attention, graph neural networks, geometric deep learning, memory wall, heterogeneous computing, GPU, TPU
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}\label{sec:introduction}
+% =====================================================================
+
+In December 2006, a multidisciplinary team at the University of California, Berkeley published \emph{The Landscape of Parallel Computing Research: A View from Berkeley}~\cite{asanovic2006}, henceforth ``the Berkeley paper.'' Written at the moment when the major microprocessor vendors abandoned single-thread performance scaling in favor of \emph{multicore} chips, the Berkeley paper argued that the industry's incremental multicore plan would falter at moderate core counts and that the field needed a fundamentally new \emph{manycore} foundation. To frame its analysis, the paper introduced two enduring conceptual tools: a set of seven critical questions spanning applications, hardware, programming models, and evaluation; and a list of \emph{thirteen dwarfs}---algorithmic patterns claimed to capture the computation and communication behavior of essentially all important parallel applications.
+
+Two decades later, the technological landscape the Berkeley paper described is unrecognizable. The deep-learning revolution---catalyzed in 2012 by AlexNet~\cite{krizhevsky2012} and accelerated by the Transformer architecture in 2017~\cite{vaswani2017}---has displaced classical numerical workloads as the dominant driver of high-performance hardware. Domain-specific accelerators (DSAs) such as Google's Tensor Processing Unit~\cite{jouppi2017}, Cerebras's Wafer-Scale Engine~\cite{lie2023cerebras}, Graphcore's Intelligence Processing Unit~\cite{graphcore_ipu}, and AMD's MI300 APU~\cite{smith2024mi300} have proliferated, each hyper-specialized for a small subset of workloads. The memory hierarchy that Berkeley identified as a long-term bottleneck has tightened into an outright \emph{Memory Wall} for AI training~\cite{gholami2024memorywall}. The carbon footprint of training large models has emerged as a first-class system-scale constraint that the original framework did not anticipate~\cite{patterson2022carbon}, and the architecture community is openly engaged in a ``new golden age'' debate about whether general-purpose processors are still the right design target~\cite{hennessy2019goldenage}.
+
+This paper extends the Berkeley framework to the 2025 landscape. Our contributions are fourfold:
+\begin{enumerate}
+  \item \textbf{Five post-2006 dwarfs.} We propose and characterize \textit{Tensor Contraction}, \textit{Transformer Attention}, \textit{Sparse ML / Embedding Pipelines}, \textit{Graph Neural Network Processing}, and \textit{Geometric Deep Learning} as patterns the original 13 cannot capture.
+  \item \textbf{Modern hardware through the dwarf lens.} We map seven contemporary accelerator classes to the dwarfs they accelerate, exposing the architectural tradeoffs each design embodies.
+  \item \textbf{Berkeley's seven questions, re-answered for 2025} through five lenses: heterogeneous compute, memory and bandwidth bottlenecks, accelerator specialization, programming-model evolution, and the PCAM methodology.
+  \item \textbf{Five evidence-grounded critiques}, including the cases that Berkeley underweighted memory as a defining axis, that ``Attention'' deserves dwarf status, and that domain-specific accelerators have falsified Berkeley's general-purpose-manycore thesis.
+\end{enumerate}
+
+The rest of the paper is organized as follows. Section~\ref{sec:background} summarizes the Berkeley framework. Section~\ref{sec:newdwarfs} proposes the five post-2006 dwarfs. Section~\ref{sec:hardware} analyzes modern hardware through the dwarf lens. Section~\ref{sec:sevenquestions} re-answers Berkeley's seven questions for 2025. Section~\ref{sec:tables} presents updated tables. Section~\ref{sec:critique} advances the five critiques. Section~\ref{sec:conclusion} concludes.
+
+% =====================================================================
+\section{Background: The Berkeley Framework}\label{sec:background}
+% =====================================================================
+
+The Berkeley paper~\cite{asanovic2006} was written in response to a sharp inflection point in microprocessor design. By 2005, the major vendors (Intel, AMD, IBM, Sun) had concluded that further single-thread performance gains were uneconomical: clock-frequency scaling was capped by the \emph{Power Wall}, instruction-level parallelism was capped by the \emph{ILP Wall}, and memory access latency relative to compute was widening into the \emph{Memory Wall}. The combined effect---which the Berkeley authors named the \emph{Brick Wall}---ended a thirty-year run in which application performance had improved roughly \(52\%\) per year merely by waiting for new silicon.
+
+\subsection{The 13 Dwarfs}
+
+To guide hardware/software co-design without committing to specific applications or benchmarks (which the authors argued become obsolete), the Berkeley paper proposed thirteen \emph{dwarfs}: equivalence classes of computation and communication patterns. The first seven were due to Phil Colella's earlier scientific-computing work: \emph{Dense Linear Algebra}, \emph{Sparse Linear Algebra}, \emph{Spectral Methods}, \emph{N-Body Methods}, \emph{Structured Grids}, \emph{Unstructured Grids}, and \emph{Monte Carlo} (later renamed \emph{MapReduce} by Berkeley to reflect its broader applicability). Six more were added after Berkeley examined the EEMBC and SPEC benchmark suites and three additional domains (machine learning, databases, graphics): \emph{Combinational Logic}, \emph{Graph Traversal}, \emph{Dynamic Programming}, \emph{Backtrack and Branch-and-Bound}, \emph{Graphical Models}, and \emph{Finite State Machines}.
+
+The dwarf abstraction was deliberately broad. A particular numerical method might evolve over time, but the underlying communication pattern---neighbor-stencil traffic for Structured Grids, all-to-all reductions for Spectral Methods---was claimed to persist. The intended use was twofold: to guide the design of manycore hardware (an architecture should run all 13 dwarfs well) and to guide the design of programming models (a model should expose, not hide, the patterns each dwarf exhibits).
+
+\subsection{The Seven Questions}
+
+The Berkeley paper organized its analysis around seven critical questions, framed as a bridge between two towers (applications and hardware):
+\begin{enumerate}
+  \item[Q1.] What are the applications?
+  \item[Q2.] What are the common kernels of those applications?
+  \item[Q3.] What are the hardware building blocks?
+  \item[Q4.] How should those blocks be connected?
+  \item[Q5.] How should applications and kernels be described?
+  \item[Q6.] How should the hardware be programmed?
+  \item[Q7.] How is success to be measured?
+\end{enumerate}
+The 13 dwarfs were Berkeley's answer to Q2; the rest of the paper proposed answers to the other six. Section~\ref{sec:sevenquestions} re-answers each question through a 2025 lens.
+
+\subsection{The Twelve Conventional Wisdoms}
+
+The Berkeley paper opened with a list of twelve ``old vs. new conventional wisdoms''---each a long-held belief from the single-core era replaced by a 2006-era reality (e.g., ``power is free, transistors are expensive'' vs.\ the Power Wall). Re-reading these twenty years on, the conventional wisdoms have shifted again: Section~\ref{sec:critique} argues that several of Berkeley's own framings now require updating in turn.
+
+% =====================================================================
+\section{Five Post-2006 Dwarfs}\label{sec:newdwarfs}
+% =====================================================================
+
+The Berkeley paper acknowledged that the dwarf list was not closed and predicted that more dwarfs would be added over time. The post-2006 era has produced workloads whose computation, communication, and memory patterns cannot be cleanly projected onto the original 13. Where Berkeley's dwarfs were overwhelmingly compute-centric and PDE-derived, modern AI workloads are memory-centric, batch-structured, and hardware-specialized. We propose five dwarfs to bring the framework forward. Each is justified by (a) economic dominance of the workload, (b) a distinctive parallel structure, and (c) hardware that has been specifically built to accelerate it.
+
+% --------------------------------
+\subsection{Dwarf 14: Tensor Contraction (Generalized GEMM, Convolution)}
+% --------------------------------
+
+\paragraph{Definition.} A \emph{tensor contraction} is the multiplication of two arbitrary-rank tensors by summing over one or more shared indices. Subclasses include batched general matrix multiply, convolution (reducible to GEMM via im2col or Winograd transforms), and the linear projections inside transformer layers. Tensor Contraction generalizes Berkeley's Dense Linear Algebra dwarf in three ways: operands are \(n\)-dimensional rather than 2-D, batch and channel dimensions are first-class, and the contraction shape---not just data volume---drives kernel selection.
+
+\paragraph{Motivation and workloads.} Tensor contractions account for the great majority of floating-point operations in modern deep-learning training~\cite{korthikanti2023}. Concrete workloads include the convolutional layers of AlexNet and its descendants~\cite{krizhevsky2012}, the dense projections inside transformer blocks~\cite{vaswani2017}, the matrix multiplies of GPT-class language models~\cite{brown2020gpt3}, and the bilinear products in mixture-of-experts routing. At Google, this single dwarf justifies an entire chip family---the TPU~\cite{jouppi2017}; at NVIDIA, it justifies dedicated Tensor Cores from Volta onward~\cite{choquette2023h100}.
+
+\paragraph{Parallel structure and communication.} Tensor contractions exhibit \emph{embarrassingly parallel} batch and channel dimensions and \emph{reduction} parallelism along contraction axes. \emph{Arithmetic intensity} (FLOPs per byte) varies sharply with shape: small-batch GEMM is memory-bound, large-batch GEMM is compute-bound. Tiling, blocking, and pipelining strategies are central to performance and are the optimization targets of modern ML compilers~\cite{chen2018tvm}. In multi-device training, gradient AllReduce dominates inter-node bandwidth; tensor parallelism (splitting the contraction across devices) introduces frequent device-to-device exchanges~\cite{shoeybi2019megatron, korthikanti2023}.
+
+\paragraph{Mapping to modern architectures.} NVIDIA Tensor Cores execute fused multiply-accumulate over fixed-shape tiles at reduced precision (FP16/BF16/FP8); the TPU's Matrix Multiply Unit is a \(128 \times 128\) (later \(256 \times 256\)) systolic array; AMD MI300 Matrix Cores follow the same template~\cite{smith2024mi300}; Cerebras WSE-3 spreads tensor contractions across roughly 900{,}000 cores with tiny private SRAMs~\cite{lie2023cerebras}. Compiler-level acceleration through TVM~\cite{chen2018tvm}, MLIR, and Triton~\cite{openai_triton} treats tensor contraction as the canonical kernel target.
+
+\paragraph{Berkeley taxonomy fit.} Tensor Contraction \emph{subsumes} Berkeley's Dense Linear Algebra dwarf. We argue Dense Linear Algebra should be renamed and broadened to Dense Tensor Contraction, with its definition explicitly extended to cover batched, multi-axis, mixed-precision contractions.
+
+% --------------------------------
+\subsection{Dwarf 15: Transformer Attention}
+% --------------------------------
+
+\paragraph{Definition.} Transformer attention is a computational pattern in which a sequence of \(n\) query vectors attends to \(n\) key--value pairs via a softmax-weighted sum~\cite{vaswani2017}. The pattern is distinguished by an \(O(n^2)\) intermediate matrix (the attention scores) that materializes between two GEMMs, plus a row-wise softmax. Although built from dense linear-algebra primitives, the resulting memory access pattern is qualitatively different from any single existing dwarf.
+
+\paragraph{Motivation and workloads.} Attention is the algorithmic core of every modern large language model~\cite{brown2020gpt3, devlin2019bert}. At commercial inference scale, attention dominates serving latency for long-context workloads; at training scale, the \(O(n^2)\) attention matrix dominates activation memory in long-sequence regimes~\cite{korthikanti2023, pope2023scaling}. The economic and engineering pressure on this single pattern has produced a distinctive class of accelerators (e.g., Etched's ``Sohu'' ASIC, whose silicon is dedicated almost exclusively to attention) and dedicated Transformer Engine hardware in NVIDIA Hopper~\cite{choquette2023h100}.
+
+\paragraph{Parallel structure and communication.} Attention is embarrassingly parallel along batch and across multi-head dimensions, with reduction along the sequence axis. Its dominant cost is \emph{memory bandwidth}, not compute: at modest sequence lengths, the attention matrix exceeds on-chip SRAM and must be streamed through HBM. FlashAttention~\cite{dao2022flashattention} showed that fusing softmax with the surrounding GEMMs and tiling along the sequence dimension reduces HBM traffic by an order of magnitude \emph{without} changing FLOP count---direct empirical evidence that attention is memory-bound, not compute-bound. Long-context inference (\(>32\)k tokens) further shifts the bottleneck to the KV cache, whose size scales linearly with sequence length and dominates inference memory~\cite{pope2023scaling}.
+
+\paragraph{Mapping to modern architectures.} NVIDIA Hopper's Transformer Engine includes hardware support for FP8 attention with on-chip softmax fusion~\cite{choquette2023h100}. Google TPU's pipelined attention strategy~\cite{pope2023scaling} pipelines \(Q, K, V\) across pods. AMD MI300A's unified CPU--GPU memory eases KV-cache pressure for long-context inference. Cerebras WSE streams attention activations across the wafer to sidestep the HBM bandwidth ceiling.
+
+\paragraph{Berkeley taxonomy fit.} Attention does not fit any existing dwarf. It contains GEMMs (Dense LA) but the \(O(n^2)\) intermediate creates a memory pattern absent from that dwarf. It contains a normalization (softmax) reminiscent of Spectral Methods but with no Fourier structure. We argue Attention warrants its own dwarf because (i) hardware specialization is real and economically significant; (ii) the \(O(n^2)\) memory pattern is unique among existing dwarfs; (iii) an entire research literature (sparse attention, linear attention, FlashAttention variants) targets this pattern specifically.
+
+% --------------------------------
+\subsection{Dwarf 16: Sparse ML / Embedding Pipelines}
+% --------------------------------
+
+\paragraph{Definition.} \emph{Embedding-table pipelines} are workloads whose dominant cost is parallel lookup into very large embedding tables---dense rows indexed by sparse, categorical keys (user IDs, item IDs, token IDs). The arithmetic per lookup is trivial; the bottleneck is \emph{capacity} (table size frequently exceeds 1 TB) and \emph{bandwidth} (millions of independent random reads per second). Distinct from Sparse Linear Algebra: SLA's sparsity lives in matrix structure; embedding sparsity lives in which dense rows are sampled.
+
+\paragraph{Motivation and workloads.} Recommendation systems are the largest single AI workload by inference volume in commercial datacenters. Meta's DLRM family~\cite{mudigere2022zionex} underlies Facebook, Instagram, and WhatsApp ranking; comparable systems power YouTube, TikTok, and Amazon. Within Meta's fleet, recommendation models account for the majority of all AI inference cycles~\cite{acun2021dlrm}. Production embedding tables regularly exceed 10~TB and have driven design pressure toward CXL memory pooling~\cite{sharma2022cxl} and custom accelerators (Meta's MTIA).
+
+\paragraph{Parallel structure and communication.} Lookups are embarrassingly parallel---each query is independent---but the physical access pattern is irregular and effectively random. Communication is dominated by \emph{scatter-reduce} over distributed embedding tables (each device holds a shard) and AllReduce over \emph{dense} downstream MLP gradients in training. The arithmetic intensity is among the lowest of any dwarf; performance is set entirely by the memory subsystem. Acun et al.\ report that production DLRM training is over 50\% memory-stall time even on accelerator-class hardware~\cite{acun2021dlrm}.
+
+\paragraph{Mapping to modern architectures.} Meta's MTIA accelerator was designed specifically for this pattern. NVIDIA Grace Hopper's unified CPU--GPU memory~\cite{choquette2023h100} and CXL-attached pooled memory~\cite{sharma2022cxl} enable embedding tables to spill into low-latency CPU-attached DRAM. ZionEX~\cite{mudigere2022zionex} uses NVLink/NVSwitch for embedding-shard AllReduce at scale. The dwarf does not benefit from Tensor Cores at all---it benefits from raw memory capacity and bandwidth.
+
+\paragraph{Berkeley taxonomy fit.} Berkeley has no equivalent dwarf. Graph Traversal captures pointer-chasing but not batched parallel lookups; Sparse Linear Algebra captures structurally sparse computation, not sampling-driven lookups into dense tables. We argue this is one of the strongest cases for a new dwarf---both because the workload is distinct in its memory pattern and because it represents a fundamentally \emph{data-centric} computation that exposes a gap in Berkeley's compute-centric taxonomy.
+
+% --------------------------------
+\subsection{Dwarf 17: Graph Neural Network Processing}
+% --------------------------------
+
+\paragraph{Definition.} Graph Neural Networks (GNNs) apply learned message passing to graph-structured data~\cite{kipf2017gcn, hamilton2017graphsage, velickovic2018gat}. Each layer aggregates information from a node's neighborhood (a generalized scatter-gather) and transforms the aggregate via a small dense MLP. The combined pattern interleaves \emph{irregular graph traversal} with \emph{dense linear algebra}---neither of Berkeley's existing dwarfs captures the hybrid.
+
+\paragraph{Motivation and workloads.} GNNs power applications across multiple billion-dollar verticals: drug discovery (graph-based property prediction), fraud detection (transaction graphs), traffic prediction (Google Maps), social-network feed ranking (Pinterest's PinSage), and a portion of the AlphaFold pipeline~\cite{jumper2021alphafold}. Foundational architectures include GCN~\cite{kipf2017gcn}, GraphSAGE~\cite{hamilton2017graphsage}, and GAT~\cite{velickovic2018gat}.
+
+\paragraph{Parallel structure and communication.} GNN training and inference exhibit two coupled parallel patterns: within a node, the MLP is dense and embarrassingly parallel; between nodes, neighbor aggregation requires irregular gathers whose cost depends on graph topology and partitioning. In distributed training, partition-induced edge cuts dominate inter-device communication. Memory access patterns are highly graph-dependent: power-law graphs (social networks) produce hub-and-spoke traffic; mesh-like graphs (molecules) produce nearest-neighbor traffic. This hybrid regular-irregular pattern is precisely what makes GNNs hard to map to either GPU-style SIMD or graph-style scatter-gather hardware.
+
+\paragraph{Mapping to modern architectures.} Graphcore's IPU~\cite{graphcore_ipu} was designed with GNN-style fine-grained parallelism in mind: thousands of small cores with private SRAM, BSP execution, and on-chip graph storage minimize the cost of irregular access. NVIDIA H100 with the cuGraph library accelerates GNNs but is outperformed per-watt by IPUs on graph-dominated workloads. CPUs with large caches remain competitive for highly irregular graphs where SIMD utilization on accelerators is poor.
+
+\paragraph{Berkeley taxonomy fit.} GNN sits at the intersection of \emph{three} existing dwarfs---Graph Traversal, Sparse Linear Algebra, and Dense Linear Algebra---but is captured cleanly by none. We argue GNN warrants its own dwarf and is direct evidence that Berkeley's clean taxonomic separation breaks down for hybrid workloads (a critique developed in Section~\ref{sec:critique}).
+
+% --------------------------------
+\subsection{Dwarf 18: Geometric Deep Learning}
+% --------------------------------
+
+\paragraph{Definition.} \emph{Geometric Deep Learning} (GDL) denotes deep learning on data with geometric structure: meshes, manifolds, point clouds, molecular graphs, and other non-Euclidean domains~\cite{bronstein2017geometric}. GDL operations preserve symmetries (translation, rotation, permutation) by construction---\emph{equivariance} is built into the math, not learned.
+
+\paragraph{Motivation and workloads.} The two most economically significant GDL workloads are protein structure prediction (AlphaFold 2/3~\cite{jumper2021alphafold}) and 3-D perception in autonomous driving (LiDAR point-cloud processing). Computational chemistry, CFD on irregular meshes, and physics-informed neural networks also fall in this class.
+
+\paragraph{Parallel structure and communication.} GDL workloads exhibit hybrid parallel structure: spatial reductions over irregular point sets (resembling Unstructured Grids), tensor contractions for equivariant kernels (resembling Tensor Contraction), and dynamic graph construction (\(k\)-nearest-neighbor on the fly, resembling Graph Traversal). PointNet~\cite{qi2017pointnet} demonstrated permutation-invariant processing of point sets via shared MLPs and symmetric pooling---an architectural pattern absent from Berkeley's vocabulary. The unifying property is symmetry preservation: the kernel must commute with the action of a symmetry group, which constrains the implementation in ways no Berkeley dwarf describes.
+
+\paragraph{Mapping to modern architectures.} GDL has not yet produced a dedicated accelerator class. AlphaFold ran on TPU pods, exploiting both dense-GEMM throughput (TPU MXU) and high-bandwidth interconnect (ICI) for pair-representation exchange~\cite{jumper2021alphafold}. Point-cloud workloads in automotive run on NVIDIA Orin and AMD MI-class GPUs. Cerebras WSE has been demonstrated on protein-scale GDL workloads, exploiting on-chip SRAM for irregular access~\cite{lie2023cerebras}.
+
+\paragraph{Berkeley taxonomy fit.} GDL combines Unstructured Grids, Dense Linear Algebra, and Graph Traversal---and adds a feature that no Berkeley dwarf encodes: \emph{symmetry/equivariance constraints}. We argue GDL is the strongest case for extending the dwarf framework's defining axes: where Berkeley defined dwarfs by computation \(\times\) communication patterns, modern dwarfs may need a third axis---invariance/equivariance properties---to be predictive of hardware design.
+
+% --------------------------------
+\subsection{Summary of the Five New Dwarfs}
+% --------------------------------
+
+Table~\ref{tab:newdwarfs} summarizes the five new dwarfs. Three of the five are dominated by \emph{memory}, not compute---direct evidence supporting the data-centric critique developed in Section~\ref{sec:critique}.
+
+\begin{table*}[t]
+\centering
+\caption{The five proposed post-2006 dwarfs at a glance.}
+\label{tab:newdwarfs}
+\begin{tabularx}{\textwidth}{@{} l l X X l @{}}
+\toprule
+\# & Dwarf & Distinctive pattern & Hardware class & Dominant bottleneck \\
+\midrule
+14 & Tensor Contraction & \(n\)-D contraction with batch+channel & Tensor Cores, TPU MXU, MI300 Matrix Cores & Compute (large batch) / memory (small batch) \\
+15 & Transformer Attention & \(O(n^2)\) intermediate + softmax & Hopper Transformer Engine, Etched Sohu & Memory bandwidth (HBM) \\
+16 & Sparse ML / Embeddings & Batched random lookups into TB-scale tables & Meta MTIA, CXL pooling, Grace Hopper & Memory capacity + bandwidth \\
+17 & GNN Processing & Hybrid regular MLP + irregular gather & Graphcore IPU, cuGraph on H100 & Communication / partition cuts \\
+18 & Geometric DL & Equivariance + irregular spatial structure & TPU pods, GPU-class general accelerators & Mixed (workload-dependent) \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+% =====================================================================
+\section{Modern Hardware Through the Dwarf Lens}\label{sec:hardware}
+% =====================================================================
+
+The Berkeley paper argued for a \emph{single} general-purpose manycore architecture that would run all 13 dwarfs well. The post-2006 industry response has been the opposite: a Cambrian explosion of domain-specific accelerators, each tuned for a small subset of dwarfs. We survey seven contemporary classes and the dwarfs each accelerates.
+
+\subsection{NVIDIA GPUs (Volta to Blackwell)}
+NVIDIA's data-center GPUs evolved from a manycore design (Kepler, Maxwell, Pascal) into a hybrid architecture in which most silicon is now dedicated to dwarf-specific units. Volta (2017) introduced Tensor Cores, accelerating Tensor Contraction at reduced precision. Hopper~\cite{choquette2023h100} added the Transformer Engine---hardware for FP8 attention with fused softmax---specifically targeting the Attention dwarf. Blackwell extended Tensor Core coverage to FP4 and added an HBM3e memory subsystem aimed at relieving the Memory Wall pressure on Sparse ML and Attention. The \emph{tradeoff}: each generation devotes more silicon to dwarfs with the largest commercial workloads (Tensor Contraction, Attention) and less to dwarfs without, narrowing generality.
+
+\subsection{Google TPUs (v2 to v5)}
+TPUs are the canonical Tensor Contraction ASIC~\cite{jouppi2017,google_tpu_arch}. The MXU---a 128\(\times\)128 systolic array---is silicon optimized exclusively for large batched GEMMs. v2 and v3 added bfloat16 and HBM. v4 introduced sparsity support and pod-scale Inter-Chip Interconnect (ICI) optimized for collective AllReduce. v5 specialized further for inference, with reduced precision (INT8) paths and dedicated embedding hardware that targets Sparse ML / Embeddings. The \emph{tradeoff}: TPUs accelerate the AI dwarfs (Tensor Contraction, Attention, Embeddings) at the cost of nearly all generality---the chip cannot run irregular workloads (GNN, Geometric DL, classical scientific kernels) competitively.
+
+\subsection{Graphcore IPU}
+The IPU~\cite{graphcore_ipu} is one of the few accelerators specifically designed for irregular workloads. Approximately 1{,}472 small cores share an enormous on-chip SRAM and execute under a Bulk Synchronous Parallel (BSP) model. This favors GNN Processing and irregular Geometric DL kernels, where high-bandwidth on-chip memory and fine-grained parallelism are decisive. The \emph{tradeoff}: IPUs are competitive on GNN workloads but underperform GPUs on Tensor Contraction, where they cannot match Tensor Core throughput.
+
+\subsection{Cerebras Wafer-Scale Engine}
+The Cerebras WSE-3~\cite{lie2023cerebras} occupies an entire silicon wafer with roughly 900{,}000 cores and 44~GB of on-chip SRAM. The wafer-scale memory bandwidth (\(\sim\)21~PB/s) sidesteps the HBM bottleneck entirely, making the WSE attractive for Attention, Geometric DL, and any workload limited by off-chip memory bandwidth. The \emph{tradeoff}: cost, manufacturing yield, and a programming model fundamentally different from GPU-style SIMT.
+
+\subsection{AMD MI300 (CPU--GPU APU)}
+The MI300A and MI300X~\cite{smith2024mi300} integrate CPU CCDs and GPU XCDs over an active interposer with shared HBM3. The unified CPU--GPU memory directly addresses the Sparse ML / Embeddings dwarf---embedding tables can spill from GPU HBM into CPU-attached HBM with cache coherence---and supports Tensor Contraction with dedicated Matrix Cores. The \emph{tradeoff}: thermal density and a software stack still maturing relative to NVIDIA's CUDA ecosystem.
+
+\subsection{Tenstorrent, Habana, Etched ASICs}
+A class of newer entrants targets narrower workload slices. Tenstorrent's Wormhole emphasizes graph-based scheduling for mixed AI workloads. Intel/Habana's Gaudi 2/3 targets Tensor Contraction and Attention with a vendor-controlled software stack. Etched's Sohu is an extreme case: an ASIC dedicated almost exclusively to the Attention dwarf, abandoning generality in pursuit of attention-specific throughput. The \emph{tradeoff}: deeper specialization yields better per-watt efficiency on the target dwarf at the cost of inability to execute neighboring dwarfs.
+
+\subsection{Exascale Compute Nodes (Frontier, Aurora)}
+The first exascale supercomputers---Frontier at Oak Ridge~\cite{atchley2023frontier}, Aurora at Argonne---combine AMD or Intel CPUs with AMD or Intel GPUs, connected via Slingshot or HPE-developed fabrics. The dwarf coverage is broader than any single accelerator: Tensor Contraction (GPU Matrix Cores), Sparse Linear Algebra (CPU caches), N-Body and Structured/Unstructured Grids (legacy scientific workloads). The \emph{tradeoff}: the scientific-computing community must continually adapt programming models (HIP, OpenMP offload, SYCL) to keep these systems usable across dwarfs.
+
+\subsection{Summary: Each Architecture's Dwarf Affinities}
+Table~\ref{tab:hwdwarfs} summarizes which dwarfs each architecture accelerates well versus poorly. A striking pattern: \emph{no} contemporary architecture accelerates all dwarfs well. This empirical pattern is the foundation of the critique that Berkeley's general-purpose-manycore thesis has been falsified (Section~\ref{sec:critique}).
+
+\begin{table}[t]
+\centering
+\caption{Hardware dwarf affinities. Symbols: \(\bullet\) strong, \(\circ\) adequate, \(-\) weak.}
+\label{tab:hwdwarfs}
+\begin{tabular}{@{} l c c c c c @{}}
+\toprule
+Architecture & Tensor & Attn. & Embed. & GNN & GDL \\
+\midrule
+NVIDIA H100/Blackwell  & \(\bullet\) & \(\bullet\) & \(\circ\) & \(\circ\) & \(\circ\) \\
+Google TPU v4/v5       & \(\bullet\) & \(\bullet\) & \(\circ\) & \(-\)       & \(-\)       \\
+Graphcore IPU          & \(\circ\)   & \(\circ\)   & \(-\)     & \(\bullet\) & \(\circ\)   \\
+Cerebras WSE-3         & \(\bullet\) & \(\bullet\) & \(\circ\) & \(\circ\)   & \(\bullet\) \\
+AMD MI300A             & \(\bullet\) & \(\bullet\) & \(\bullet\) & \(\circ\) & \(\circ\) \\
+Tenstorrent / Habana   & \(\circ\)   & \(\bullet\) & \(\circ\)   & \(\circ\) & \(-\)     \\
+Etched Sohu (ASIC)     & \(-\)       & \(\bullet\) & \(-\)       & \(-\)     & \(-\)     \\
+Frontier / Aurora node & \(\bullet\) & \(\circ\)   & \(\circ\)   & \(\circ\) & \(\circ\) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Berkeley's Seven Questions, Re-Answered for 2025}\label{sec:sevenquestions}
+% =====================================================================
+
+We re-answer each of Berkeley's seven questions through five 2025 lenses: heterogeneous compute, memory and bandwidth bottlenecks, accelerator specialization, programming-model evolution, and Foster's Partition--Communicate--Agglomerate--Map (PCAM) methodology.
+
+\paragraph{Q1: What are the applications?}
+The 2025 application mix is dominated by AI workloads---LLM training and inference, recommendation systems, autonomous driving, and protein structure prediction---rather than the scientific HPC workloads Berkeley emphasized. Heterogeneous compute is fundamental: a single application (e.g., LLM serving) may run on a CPU, GPU, and CXL-attached memory pool simultaneously. Through the PCAM lens, modern AI applications partition aggressively across data, model (tensor parallelism), and pipeline dimensions~\cite{shoeybi2019megatron, zhuang2023crossmesh}.
+
+\paragraph{Q2: What are the common kernels?}
+The original 13 dwarfs are augmented by the five proposed in Section~\ref{sec:newdwarfs}. The dominant 2025 kernels are Tensor Contraction (\(\geq\)90\% of LLM training FLOPs~\cite{korthikanti2023}), Transformer Attention, embedding lookup, AllReduce, and softmax. Memory and bandwidth bottlenecks have re-shaped which kernels matter: FlashAttention~\cite{dao2022flashattention} is now a kernel in its own right because the naive-attention kernel is HBM-bound.
+
+\paragraph{Q3: What are the hardware building blocks?}
+Berkeley's ``small simple cores'' answer was partially correct: GPU Streaming Multiprocessors and TPU systolic arrays are simple by CPU standards. But heterogeneity has overtaken homogeneity: a 2025 system has CPUs (with large caches), GPUs (with Tensor Cores and HBM), DSAs (TPU/Cerebras/Tenstorrent), and increasingly CXL-attached memory pools. Accelerator specialization is the dominant trend~\cite{hennessy2019goldenage}.
+
+\paragraph{Q4: How are the building blocks connected?}
+Within a node, NVLink/NVSwitch (NVIDIA), Infinity Fabric (AMD), and ICI (Google) provide TB/s-class GPU-to-GPU bandwidth. CXL~\cite{sharma2022cxl} introduces cache-coherent fabric across CPU, accelerator, and pooled memory. Across nodes, InfiniBand HDR/NDR and Slingshot dominate at exascale. The 2025 answer is markedly more layered than Berkeley's: a workload's communication pattern must be matched to NVLink, CXL, or InfiniBand depending on which fabric is the binding constraint~\cite{zhuang2023crossmesh}.
+
+\paragraph{Q5: How are applications and kernels described?}
+Berkeley advocated programming models that expose, not hide, parallel patterns. The 2025 reality is layered: high-level frameworks (PyTorch, JAX) describe \emph{computation graphs}; ML compilers (TVM~\cite{chen2018tvm}, MLIR, Triton~\cite{openai_triton}) lower these graphs to dwarf-specific kernels; and distributed runtimes (Megatron, FSDP, Alpa~\cite{zhuang2023crossmesh}) handle parallelism across devices. The PCAM methodology re-emerges in a new form: \emph{partition} = sharding strategy; \emph{communicate} = collective choice; \emph{agglomerate} = kernel fusion; \emph{map} = device placement.
+
+\paragraph{Q6: How is the hardware programmed?}
+Programming-model evolution is the most visible post-2006 change. Where Berkeley listed MPI, OpenMP, Pthreads, and HPF, 2025 has CUDA, ROCm, SYCL/oneAPI, Triton, and the high-level PyTorch/JAX stack. Autotuning (TVM, AutoTVM, Ansor) has displaced hand-tuned vendor libraries for many workloads. Programmer productivity, not raw FLOPs, is the binding constraint at the high end; performance portability across heterogeneous accelerators remains an open problem.
+
+\paragraph{Q7: How is success measured?}
+MLPerf~\cite{reddi2020mlperf, mattson2020mlperf} has emerged as the de facto benchmark suite for AI hardware, replacing SPEC and HPCC for the dominant 2025 workload class. Energy and carbon are first-class metrics~\cite{patterson2022carbon}: a fair comparison between TPU and GPU at the same task includes joules per training run, not merely time-to-solution. Berkeley's productivity-and-efficiency framing remains valid; the metric set has expanded.
+
+% =====================================================================
+\section{Updated Berkeley Tables}\label{sec:tables}
+% =====================================================================
+
+This section presents updated versions of four tables central to the Berkeley framework.
+
+\subsection{Programming Model Evolution (2006--2025)}
+
+Table~\ref{tab:progmodels} traces programming-model evolution. Each era is defined by its dominant model and its primary expressivity goal.
+
+\begin{table}[t]
+\centering
+\caption{Programming model evolution, 2006--2025.}
+\label{tab:progmodels}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{} l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Era} & \textbf{Dominant model(s)} & \textbf{Expressivity focus} \\
+\midrule
+2006--2010 & MPI, OpenMP, Pthreads, HPF & Explicit parallel decomposition \\
+2008--2014 & CUDA, OpenCL & GPGPU; SIMT abstraction \\
+2013--2017 & TensorFlow, Theano & Static computation graphs \\
+2017--2020 & PyTorch (eager), JAX & Dynamic graphs; autodiff \\
+2018--2022 & TVM~\cite{chen2018tvm}, MLIR, XLA & ML compilers; autotuning \\
+2021--2025 & Triton~\cite{openai_triton}, Megatron-LM~\cite{shoeybi2019megatron}, FSDP & Distributed AI; attention-aware kernels \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Architectural Trends (Multicore $\to$ Manycore $\to$ Accelerators)}
+
+Table~\ref{tab:archtrends} traces the architectural lineage from Berkeley's 2006 multicore through manycore GPUs to modern domain-specific accelerators.
+
+\begin{table*}[t]
+\centering
+\caption{Architectural trends, 2006--2025: multicore \(\to\) manycore \(\to\) heterogeneous accelerators.}
+\label{tab:archtrends}
+\begin{tabularx}{\textwidth}{@{} l l X l l @{}}
+\toprule
+Era & Class & Examples & Cores & Memory \\
+\midrule
+2006--2010 & Multicore CPU & Intel Core 2, AMD Opteron & 2--8 & DDR2/DDR3 \\
+2010--2014 & Manycore GPU & NVIDIA Fermi, Kepler & \(\sim\)1k & GDDR5 \\
+2015--2018 & Manycore GPU + Tensor Cores & NVIDIA Volta~\cite{choquette2023h100}, AMD MI25 & \(\sim\)5k & HBM2 \\
+2017--2021 & Domain-Specific ASIC & Google TPU v2/v3~\cite{jouppi2017}, Habana Gaudi & MXU systolic arrays & HBM2 \\
+2020--2023 & Heterogeneous SoC + DSA & NVIDIA H100~\cite{choquette2023h100}, AMD MI300A~\cite{smith2024mi300}, TPU v4 & 10k+ tensor cores & HBM3 \\
+2022--2025 & Wafer-scale + DSA + CXL & Cerebras WSE-3~\cite{lie2023cerebras}, Etched Sohu, NVIDIA Blackwell & 900k+ (Cerebras) & HBM3e + CXL pooled \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Workload Classes Mapped to Dwarfs}
+
+Table~\ref{tab:workloads} maps representative 2025 workloads to the original 13 dwarfs and the five new dwarfs.
+
+\begin{table}[t]
+\centering
+\caption{2025 workloads mapped to dwarfs. Original Berkeley dwarfs in italics; new dwarfs in bold.}
+\label{tab:workloads}
+\begin{tabular}{@{} l l @{}}
+\toprule
+Workload & Dwarfs involved \\
+\midrule
+LLM training (GPT, Llama)        & \textbf{Tensor Contraction}, \textbf{Attention} \\
+LLM inference (long-context)     & \textbf{Attention}, \textit{Dense LA}            \\
+Recommendation (DLRM)            & \textbf{Sparse ML / Embeddings}, \textit{Sparse LA} \\
+Drug discovery (GNNs)            & \textbf{GNN}, \textbf{Geometric DL}              \\
+AlphaFold protein folding        & \textbf{Geometric DL}, \textbf{Tensor Contraction}, \textit{N-Body} \\
+Image classification (ResNet)    & \textbf{Tensor Contraction}                      \\
+LiDAR perception (autonomous)    & \textbf{Geometric DL}, \textit{Unstructured Grids} \\
+Climate simulation (CFD)         & \textit{Structured Grids}, \textit{Spectral}     \\
+Scientific PDE solvers           & \textit{Sparse LA}, \textit{Structured Grids}    \\
+Database query / ETL             & \textit{MapReduce}, \textit{Graph Traversal}     \\
+Network protocol / parsing       & \textit{Finite State Machines}                   \\
+Cryptography (AES, RSA)          & \textit{Combinational Logic}                     \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Communication and Memory Hierarchies}
+
+Table~\ref{tab:memhier} contrasts the 2006 and 2025 memory and communication hierarchies.
+
+\begin{table}[t]
+\centering
+\caption{Memory and communication hierarchies, 2006 vs.\ 2025.}
+\label{tab:memhier}
+\begin{tabular}{@{} l l l @{}}
+\toprule
+Level & 2006 & 2025 \\
+\midrule
+On-chip       & L1/L2 cache, ring bus    & L1/L2/L3, NoC, HBM stacks  \\
+Within socket & DDR2 DRAM (\(\sim\)10 GB/s)   & HBM3e (\(\sim\)5 TB/s)    \\
+Within node   & FSB / SMP cache coh.     & NVLink 4 (900 GB/s); CXL~\cite{sharma2022cxl} \\
+Across nodes  & InfiniBand DDR (10 Gbps) & InfiniBand NDR (400 Gbps); Slingshot \\
+Pooled memory & ---                      & CXL 3.0 fabric pools~\cite{sharma2022cxl}     \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Critique and Debate}\label{sec:critique}
+% =====================================================================
+
+Berkeley's framework was a research vehicle to drive a single, general-purpose manycore future for parallel computing. Twenty years on, we can evaluate the framework against the workloads and architectures that actually emerged. The five critiques below are grounded in peer-reviewed evidence published in 2017--2024 and proceed from concrete-and-narrow to broad-and-foundational.
+
+\subsection{Critique 1: Berkeley Underweighted (and Largely Missed) the Deep-Learning Revolution}
+
+\paragraph{Claim.} Berkeley's 2006 framework devotes less than two pages to machine learning and proposes only two new dwarfs to support ML---Dynamic Programming and Backtrack \& Branch-and-Bound. Neither captures what would become the dominant ML pattern of the next two decades: large-scale tensor contraction and softmax-based attention.
+
+\paragraph{Evidence.} The 2012 ImageNet result~\cite{krizhevsky2012} was six years away when Berkeley wrote; convolutional neural networks at GPU-scale did not yet exist as a workload class. The 2017 Transformer~\cite{vaswani2017} introduced a pattern absent from any of the 13 dwarfs. By 2024, well over 90\% of FLOPs spent on AI training are in Tensor Contraction and Attention~\cite{korthikanti2023, gholami2024memorywall}---neither captured by Berkeley's taxonomy.
+
+\paragraph{Counter and response.} A fair counter is that Berkeley could not have anticipated AlexNet or the Transformer. We agree---and that is precisely the limitation we document. Berkeley's framework was time-bound to the 2006 application landscape; treating its 13 dwarfs as canonical for 2025 hardware design without revision is the error.
+
+\paragraph{Implication.} At least two new dwarfs (Tensor Contraction, Transformer Attention) must be added; the framework's predictive power is contingent on continuous re-auditing.
+
+\subsection{Critique 2: ``Attention'' Warrants Its Own Dwarf}
+
+\paragraph{Claim.} Despite being decomposable into two GEMMs and a softmax, Transformer Attention should be its own dwarf---not absorbed into Dense Linear Algebra or treated as a mixed pattern.
+
+\paragraph{Evidence.} (i) Distinctive memory pattern: attention materializes an \(O(n^2)\) intermediate matrix whose tiling and streaming behavior is qualitatively different from a standalone GEMM~\cite{dao2022flashattention}. (ii) Hardware specialization is real: Hopper's Transformer Engine~\cite{choquette2023h100}, Etched's Sohu, and Cerebras's attention streaming~\cite{lie2023cerebras} are all attention-specific silicon. (iii) An entire research literature (FlashAttention variants, sparse/linear attention, ring attention) targets this pattern specifically. (iv) Economic dominance: attention dominates inference latency in long-context LLM serving~\cite{pope2023scaling}.
+
+\paragraph{Counter and response.} The objection that ``attention is just GEMM + softmax + GEMM'' confuses what attention is built from with what makes it a useful taxonomic unit. Berkeley's MapReduce dwarf is also ``just'' a parallel function application followed by a reduction, yet Berkeley argued it deserved its own dwarf because the combined pattern drove distinctive hardware. By the same logic, Attention deserves its own dwarf.
+
+\paragraph{Implication.} Modern dwarf taxonomies should accept that composite patterns can be irreducible at the dwarf level when (a) hardware is specialized for the composition, (b) algorithmic research targets the composition specifically, and (c) the composed pattern has memory or communication properties absent from its components.
+
+\subsection{Critique 3: Berkeley's Dwarfs Are Compute-Centric; Modern AI Is Memory-Centric}
+
+\paragraph{Claim.} Berkeley defined dwarfs primarily by computation and communication patterns, treating memory as secondary. Modern AI workloads invert this: many post-2006 dwarfs are dominated by memory bandwidth, capacity, or both---and the dwarf framework needs memory characteristics as a first-class taxonomic axis.
+
+\paragraph{Evidence.} Gholami et al.~\cite{gholami2024memorywall} document that NVIDIA H100's compute capability has outpaced its HBM bandwidth by roughly \(5\times\) since Volta and the gap is widening. DLRM-class recommendation models are over 50\% memory-stall on accelerator hardware~\cite{acun2021dlrm}. FlashAttention reduced wall-clock attention time by an order of magnitude \emph{without changing FLOP count}---by reducing HBM traffic~\cite{dao2022flashattention}. A purely compute-centric framework cannot explain this result. Berkeley's own Figure~9 acknowledges that 6 of the 13 dwarfs are memory-latency-limited and another is bandwidth-limited, but the defining descriptions of the dwarfs do not encode these facts.
+
+\paragraph{Counter and response.} The objection that Berkeley's communication-pattern characterization implicitly captures memory behavior conflates inter-processor communication with intra-processor memory hierarchy. Communication-pattern figures show node-to-node traffic; they say nothing about working-set size, arithmetic intensity, or HBM bandwidth requirements---the dimensions that determine whether a workload sees Tensor Cores' peak or stalls on HBM.
+
+\paragraph{Implication.} A modernized dwarf framework should encode at least three memory properties per dwarf: (i) working-set size relative to on-chip SRAM, (ii) arithmetic intensity (FLOPs per byte), and (iii) memory access regularity.
+
+\subsection{Critique 4: Domain-Specific Accelerators Have Falsified the ``One Architecture for All Dwarfs'' Premise}
+
+\paragraph{Claim.} Berkeley's normative goal was to build \emph{one} manycore architecture that performs well across all 13 dwarfs. The actual industry response since 2006 has been the opposite: a Cambrian explosion of domain-specific accelerators, each hyper-specialized.
+
+\paragraph{Evidence.} Hennessy and Patterson~\cite{hennessy2019goldenage} explicitly argue that DSAs are the future of computer architecture, citing the end of Dennard scaling and the limits of ILP. Their argument is, in spirit, a correction to Berkeley's thesis: rather than build one general manycore, build many specialized accelerators each optimized for one or two patterns. The TPU~\cite{jouppi2017} is not a manycore---it is an ASIC designed almost exclusively for Tensor Contraction; subsequent generations did not become more general but more specialized. Etched's Sohu takes this to the extreme: silicon dedicated to one dwarf (Attention). Even within ``general-purpose'' accelerators (NVIDIA H100), the silicon budget is increasingly dominated by DSA-style features~\cite{choquette2023h100}.
+
+\paragraph{Counter and response.} Modern GPUs remain reasonably general---they handle scientific simulation, AI training/inference, and some database workloads. So DSAs have not entirely displaced general accelerators. We accept this---the picture is ``DSAs alongside general accelerators,'' not ``DSAs replacing them.'' But this still falsifies the original Berkeley premise of \emph{one} manycore architecture.
+
+\paragraph{Implication.} The dwarf framework should explicitly admit \emph{heterogeneous mapping}---dwarf-to-accelerator assignment as a first-class problem.
+
+\subsection{Critique 5: Energy and Carbon Are First-Class Constraints; Berkeley Underweighted Them}
+
+\paragraph{Claim.} Berkeley's framework discusses the Power Wall at the chip level. It does not engage with the system-scale energy question that has come to dominate post-2018 architecture: the megawatts and tons of CO\(_2\) consumed by training and serving large models.
+
+\paragraph{Evidence.} Patterson et al.~\cite{patterson2022carbon} project that ML training carbon footprint will plateau---but only if architecture, software, and datacenter operations co-optimize for energy. Modern datacenter design is increasingly power-bounded, not silicon-bounded; the limit on cluster size is megawatts of available cooling, not square millimeters. CXL memory pooling~\cite{sharma2022cxl} is partly motivated by energy efficiency---moving fewer bytes through fewer hops saves joules.
+
+\paragraph{Counter and response.} Berkeley does discuss power, leakage, and energy. But the \emph{system-scale} question---joules per training run, joules per inference, datacenter PUE, carbon-aware scheduling---was not present, because in 2006 the largest cluster training run was small enough that joule-scale was not yet binding. It now is.
+
+\paragraph{Implication.} Modernized dwarf characterizations should include energy-per-useful-operation alongside FLOPs-per-byte and communication patterns. Energy is the first-class system-scale constraint of the post-2018 era.
+
+\subsection{What Berkeley Got Right}
+
+A balanced critique must also credit Berkeley's correct predictions:
+\begin{itemize}
+  \item \textbf{Manycore over multicore.} Modern GPUs are manycore in essence; Cerebras is the extreme.
+  \item \textbf{Memory hierarchy as a major design problem.} HBM, CXL, NVLink---the modern memory stack vindicates Berkeley's Memory Wall emphasis.
+  \item \textbf{Programming models matter.} CUDA, Triton, JAX, TVM, PyTorch validate Berkeley's claim that programming models would be the bottleneck.
+  \item \textbf{Autotuners over compilers.} TVM~\cite{chen2018tvm}, Triton, MLIR all use search-based autotuning. Berkeley's prediction was direct and correct.
+  \item \textbf{Embedded and HPC convergence.} A single NVIDIA SoC ships in cars and in datacenters. Validated.
+\end{itemize}
+These successes are exactly why the framework is still worth engaging with---and why it deserves a careful, evidence-based update rather than abandonment.
+
+% =====================================================================
+\section{Conclusion}\label{sec:conclusion}
+% =====================================================================
+
+The Berkeley Landscape paper~\cite{asanovic2006} remains the most influential single document in 21st-century parallel computing. Its dwarf abstraction, seven critical questions, and conventional-wisdom analysis correctly anticipated several of the most important architectural trends of the past two decades: the failure of single-thread scaling, the manycore turn, the memory wall, and the centrality of programming models. Twenty years later, however, the workload landscape has shifted dramatically toward AI, and the architectural response has been the opposite of Berkeley's prediction: not a single general-purpose manycore but a proliferation of domain-specific accelerators.
+
+This paper proposed five post-2006 dwarfs---Tensor Contraction, Transformer Attention, Sparse ML / Embeddings, GNN Processing, and Geometric Deep Learning---to bring the dwarf catalog forward. We mapped seven contemporary architectures to the dwarfs they accelerate, exposing the fact that no single 2025 architecture accelerates all dwarfs well. We re-answered Berkeley's seven questions through five 2025 lenses, finding that programming-model evolution and accelerator specialization have changed the answers most dramatically. And we advanced five evidence-grounded critiques of the original framework, the strongest being that Berkeley's dwarf taxonomy is compute-centric in an era when modern AI is memory-centric.
+
+\paragraph{Future research directions.} Three open problems emerge from this analysis. First, \emph{a heterogeneous dwarf framework}: the original framework assumed dwarf-to-architecture mapping was a one-to-one problem, but modern systems map dwarfs across CPU, GPU, DSA, and CXL-attached memory simultaneously~\cite{zhuang2023crossmesh}. A higher-dimensional taxonomy---dwarf \(\times\) accelerator class \(\times\) memory tier \(\times\) interconnect---is needed. Second, \emph{a memory-and-energy-aware dwarf characterization}: each dwarf should be tagged with arithmetic intensity, working-set size, and energy-per-operation, not merely computation and communication patterns. Third, \emph{programming models for cross-accelerator workload placement}: when an LLM serving pipeline contains Attention (best on Hopper Transformer Engine), embedding lookup (best on CPU+CXL), and dense feed-forward GEMMs (best on Tensor Cores), the placement question is the binding constraint. CUDA Graphs, oneAPI co-execution, and Alpa-style cross-mesh resharding~\cite{zhuang2023crossmesh} are early steps; a mature solution does not yet exist.
+
+The Berkeley framework's enduring value is not its specific catalog of 13 dwarfs but its \emph{methodology}: identify recurrent patterns, map them to architectures, and use the mapping to drive co-design. That methodology will outlast any particular dwarf list---including the five we propose here.
+
+\section*{Acknowledgments}
+
+The author thanks the assignment instructors for the IMC01 prompt that motivated this survey, and the broader parallel-computing community whose work over the past two decades---reflected in the references that follow---made an updated landscape possible.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
