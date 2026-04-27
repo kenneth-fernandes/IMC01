@@ -10,7 +10,7 @@ A research-grade survey paper extending Asanović et al.'s 2006 *Landscape of Pa
 ## Repository Structure
 
 ```
-IMC01/
+cisc-719-imc01-extending-the-berkeley-landscape/
 ├── paper/             LaTeX source, BibTeX, compiled PDF, AI usage log
 ├── references/        20 peer-reviewed PDFs organized by dwarf
 ├── .gitignore
@@ -41,8 +41,8 @@ Dependencies: `pdflatex`, `bibtex` (any TeX Live or MacTeX install). The IEEEtra
 
 | Folder | Contents |
 |--------|----------|
-| `paper/` | `Beyond_the_Berkeley_Landscape.tex` (main source), `references.bib` (35 entries), `ai_usage_log.csv` (required deliverable), `README.md` (compile instructions) |
-| `references/` | 20 peer-reviewed PDFs in 8 topic folders (`00_Foundational/` through `07_Critique_Sources/`). See `references/README.md` for the per-paper inventory. |
+| `paper/` | `Beyond_the_Berkeley_Landscape.tex` (main source), `references.bib` (35 entries), `ai_usage_log.csv` (required deliverable) |
+| `references/` | 20 peer-reviewed PDFs in 8 topic folders (`00_Foundational/` through `07_Critique_Sources/`). |
 
 ---
 
